@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Fictional Lake — chats</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, sans-serif; background: #d1d7db; color: #111b21; }
+  .app { max-width: 1100px; height: 100%; margin: 0 auto; display: grid; grid-template-columns: 340px 1fr; background: #fff; }
+  .side { border-right: 1px solid #e3e7ea; display: flex; flex-direction: column; min-height: 0; }
+  .chat { display: flex; flex-direction: column; min-height: 0; background: #efeae2; }
+  header { background: #008069; color: #fff; padding: 12px 14px; min-height: 58px; display: flex; gap: 10px; align-items: center; }
+  header b { display: block; font-size: 16px; }
+  header a { color: #fff; }
+  header span { font-size: 13px; opacity: .9; }
+  #back { display: none; font-size: 22px; text-decoration: none; padding: 4px 8px 4px 0; }
+  #mode { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 14px; font-size: 13px;
+          color: #54656f; border-bottom: 1px solid #e3e7ea; }
+  #mode button { border: 1px solid #b8c4ca; background: #fff; color: #111b21; border-radius: 8px; padding: 8px 11px; font-size: 13px; cursor: pointer; }
+  #mode.off { background: #fde8e8; color: #8a1c1c; font-weight: 600; }
+  #list { overflow-y: auto; flex: 1; }
+  .item { display: block; padding: 11px 14px; border-bottom: 1px solid #f0f2f5; text-decoration: none; color: inherit; }
+  .item.on { background: #f0f2f5; }
+  .item b { font-size: 15px; font-weight: 600; }
+  .item .row { display: flex; justify-content: space-between; gap: 8px; }
+  .item small { color: #667781; font-size: 13px; }
+  .tag { display: inline-block; margin-top: 5px; background: #fff5c4; color: #54451a; border-radius: 6px; padding: 2px 7px; font-size: 12px; }
+  .tag.test { background: #e7edf0; color: #54656f; margin-right: 4px; }
+  #log { flex: 1; overflow-y: auto; padding: 14px 5%; }
+  .msg { max-width: 80%; padding: 7px 10px; margin: 3px 0; border-radius: 8px; font-size: 14.5px; line-height: 1.38;
+         white-space: pre-wrap; overflow-wrap: anywhere; clear: both; box-shadow: 0 1px .5px rgba(0,0,0,.13); }
+  .guest { float: left; background: #fff; }
+  .bot { float: right; background: #d9fdd3; }
+  .msg a { color: #027eb5; }
+  .msg img { display: block; max-width: 100%; max-height: 320px; border-radius: 6px; margin-top: 5px; }
+  .note { clear: both; margin: 8px auto; width: fit-content; max-width: 92%; background: #fff5c4; color: #54451a;
+          font-size: 13px; padding: 7px 11px; border-radius: 8px; white-space: pre-line; overflow-wrap: anywhere; }
+  .empty { padding: 40px 20px; text-align: center; color: #667781; font-size: 14px; }
+  footer { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #f0f2f5; color: #54656f; font-size: 13px; text-align: center; }
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; }
+    .app.open .side, .app:not(.open) .chat { display: none; }
+    #back { display: block; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="side">
+    <header><div><b>Chats</b><span>AI booking assistant</span></div></header>
+    <div id="mode"><span id="modetext">The bot answers guests</span><button type="button" id="modebtn">Maintenance</button></div>
+    <div id="list"><div class="empty">Loading…</div></div>
+  </div>
+  <div class="chat">
+    <header><a id="back" href="/chats" aria-label="Back to the list">←</a><div><b id="name">Choose a chat</b><span id="phone"></span></div></header>
+    <div id="log"></div>
+    <footer>Read only. To answer, call the guest.</footer>
+  </div>
+</div>
+<script>
+const REASONS = {payment: "payment", human: "wants a human", discount: "discount", cancel: "cancellation", complaint: "complaint",
+  corporate: "event", bath: "sauna / hot tub", early_late: "early check-in / late check-out", privacy: "privacy", holiday: "holidays", other: "question",
+  maintenance: "maintenance"};
+const cid = location.pathname.startsWith("/c/") ? location.pathname.slice(3) : null;
+const log = document.getElementById("log"), list = document.getElementById("list");
+let last = "", lastList = "";
+if (cid) document.getElementById("app").classList.add("open");
+
+function el(tag, cls, text) { const d = document.createElement(tag); d.className = cls; if (text) d.textContent = text; return d; }
+async function api(path) {
+  const r = await fetch(path);
+  if (r.status === 401) location.href = "/login?next=" + encodeURIComponent(location.pathname);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+function time(value) {
+  return new Date(value).toLocaleString("uk-UA", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kyiv"});
+}
+let off = false;
+function showMode() {
+  document.getElementById("mode").classList.toggle("off", off);
+  document.getElementById("modetext").textContent = off ? "Maintenance: the bot does not answer" : "The bot answers guests";
+  document.getElementById("modebtn").textContent = off ? "Turn the bot on" : "Maintenance";
+}
+document.getElementById("modebtn").onclick = async () => {
+  if (!confirm(off ? "Turn the bot on? It will answer guests again." :
+      "Turn on maintenance mode? Guests will get the administrator phone, no reserves will be made.")) return;
+  const r = await fetch("/api/maintenance", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({on: !off})});
+  if (r.ok) { off = !off; showMode(); } else alert("Could not switch. Please try again.");
+};
+async function loadList() {
+  const {chats, maintenance} = await api("/api/chats");
+  off = maintenance; showMode();
+  const key = JSON.stringify(chats);
+  if (key === lastList) return;
+  lastList = key;
+  list.replaceChildren();
+  if (!chats.length) list.append(el("div", "empty", "No chats yet"));
+  chats.forEach(c => {
+    const a = el("a", "item" + (c.id === cid ? " on" : "")); a.href = "/c/" + c.id;
+    const row = el("div", "row"); row.append(el("b", "", c.name || c.phone || "Guest"), el("small", "", time(c.last_message_at)));
+    a.append(row, el("small", "", c.phone || "hidden number"), document.createElement("br"));
+    if (c.channel === "web") a.append(el("span", "tag test", "test"));
+    if (c.reason) a.append(el("span", "tag", "🔔 " + (REASONS[c.reason] || c.reason)));
+    list.append(a);
+    if (c.id === cid) {
+      document.getElementById("name").textContent = c.name || "Guest";
+      const p = document.getElementById("phone"); p.replaceChildren();
+      if (c.phone) { const t = el("a", "", c.phone); t.href = "tel:" + c.phone; p.append(t); } else p.textContent = "hidden number";
+    }
+  });
+}
+function linked(node, text) {
+  text.split(/(https?:\/\/\S+)/).forEach((part, i) => {
+    if (i % 2) { const a = el("a", "", part); a.href = part; a.rel = "noopener"; node.append(a); } else node.append(part);
+  });
+}
+async function loadChat() {
+  if (!cid) return;
+  const {messages} = await api("/api/conversations/" + cid + "/messages");
+  const key = JSON.stringify(messages);
+  if (key === last) return;
+  const bottom = !last || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  last = key;
+  log.replaceChildren();
+  messages.forEach(m => {
+    const box = el("div", m.from === "note" ? "note" : "msg " + (m.from === "guest" ? "guest" : "bot"));
+    if (m.from === "photos") box.textContent = "📷 " + (m.caption || "Photo") + " (" + m.urls.length + ")"; else linked(box, m.text);
+    if (m.media) {
+      const a = el("a", ""); a.href = m.media; a.target = "_blank"; a.rel = "noopener";
+      if (m.media.endsWith(".pdf")) a.textContent = "\nOpen PDF";
+      else { const img = el("img", ""); img.src = m.media; img.alt = "Photo from the guest"; if (bottom) img.onload = () => { log.scrollTop = log.scrollHeight; }; a.append(img); }
+      box.append(a);
+    }
+    log.append(box);
+  });
+  if (bottom) log.scrollTop = log.scrollHeight;
+}
+async function tick() { try { await Promise.all([loadList(), loadChat()]); } catch (e) {} }
+tick(); setInterval(tick, 5000);
+</script>
+</body>
+</html>

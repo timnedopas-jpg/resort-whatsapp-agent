@@ -1,0 +1,25 @@
+# Public HTTPS entry point. Caddy gets a Let's Encrypt certificate automatically.
+{$SITE_ADDRESS} {
+	encode gzip
+	# The standby answers guests when /health of the app fails for ~30 seconds.
+	handle /webhook {
+		reverse_proxy app:8000 standby:8001 {
+			lb_policy first
+			health_uri /health
+			health_interval 10s
+			health_timeout 5s
+			health_fails 3
+		}
+	}
+	handle {
+		reverse_proxy app:8000
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+}

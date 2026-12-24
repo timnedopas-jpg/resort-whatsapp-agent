@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Fictional Lake — demo bot</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         background: #111b21; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color: #e9edef; }
+  form { background: #202c33; padding: 32px; border-radius: 12px; width: 300px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p { font-size: 13px; color: #8696a0; margin: 0 0 20px; }
+  input { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 8px; border: 0;
+          background: #2a3942; color: #e9edef; font-size: 15px; }
+  button { margin-top: 14px; width: 100%; padding: 12px; border: 0; border-radius: 8px;
+           background: #00a884; color: #111b21; font-weight: 600; font-size: 15px; cursor: pointer; }
+  .err { color: #f15c6d; font-size: 13px; margin-top: 10px; display: none; }
+</style>
+</head>
+<body>
+<form method="post" action="/login">
+  <h1>Fictional Lake — demo bot</h1>
+  <p>Administrators only</p>
+  <input type="password" name="password" placeholder="Password" autocomplete="current-password" required autofocus>
+  <input type="hidden" name="next" id="next" value="/">
+  <button type="submit">Log in</button>
+  <div class="err" id="err">Wrong password</div>
+</form>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.get("next")) document.getElementById("next").value = q.get("next");
+  if (q.get("error")) document.getElementById("err").style.display = "block";
+</script>
+</body>
+</html>

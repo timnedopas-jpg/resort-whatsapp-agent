@@ -1,0 +1,113 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: bot
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bot"]
+      interval: 10s
+      retries: 5
+    # no ports: the database is reachable only from the app container
+
+  app:
+    image: ${APP_IMAGE:-resort-agent:local}
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://bot:${POSTGRES_PASSWORD}@db:5432/bot
+    depends_on:
+      db:
+        condition: service_healthy
+      booking:
+        condition: service_healthy
+    volumes:
+      - media:/data/media      # guest photos and voice messages (deleted with the chat)
+    ports:
+      - "127.0.0.1:8000:8000"   # only localhost; outside access goes through Caddy (HTTPS)
+
+  # Demo booking system: replaces the resort's own system, the bot knows only its URL and key.
+  booking:
+    image: ${APP_IMAGE:-resort-agent:local}
+    restart: unless-stopped
+    environment:
+      BOOKING_DATABASE_URL: postgresql://booking:${POSTGRES_PASSWORD}@booking-db:5432/booking
+      BOOKING_API_KEY: ${BOOKING_API_KEY:?set BOOKING_API_KEY in .env}
+    command: ["uvicorn", "demo_booking.main:main", "--factory", "--host", "0.0.0.0", "--port", "8002"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=4)"]
+      interval: 5s
+      retries: 10
+    depends_on:
+      booking-db:
+        condition: service_healthy
+
+  booking-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: booking
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: booking
+    volumes:
+      - bookingdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booking"]
+      interval: 10s
+      retries: 5
+
+  standby:
+    image: ${STANDBY_IMAGE:-resort-agent:local}   # deploy.sh updates it only after the app is healthy
+    restart: unless-stopped
+    env_file: .env
+    command: ["uvicorn", "app.standby:main", "--factory", "--host", "0.0.0.0", "--port", "8001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4)"]
+      interval: 30s
+      retries: 3
+    volumes:
+      - backups:/backups:ro
+
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    entrypoint: ["bash", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: bot
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: bot
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - backups:/backups
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    ports:
+      - "80:80"     # needed for the certificate + redirect to https
+      - "443:443"
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  bookingdata:
+  media:
+  backups:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Fictional Lake — demo bot</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, sans-serif; background: #d1d7db;
+         display: flex; justify-content: center; }
+  .app { width: 100%; max-width: 720px; height: 100%; display: flex; flex-direction: column; background: #efeae2; }
+  header { background: #008069; color: #fff; padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: #dfe5e7; color: #008069;
+            display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
+  .title { flex: 1; min-width: 0; }
+  .title b { display: block; font-size: 16px; }
+  .title span { font-size: 12px; opacity: .85; }
+  header button { background: rgba(255,255,255,.15); color: #fff; border: 0; border-radius: 16px;
+                  padding: 7px 12px; font-size: 13px; cursor: pointer; }
+  .testbar { background: #fff3c4; color: #54451a; font-size: 12px; padding: 6px 12px; display: flex;
+             gap: 8px; align-items: center; flex-wrap: wrap; }
+  .testbar input { width: 150px; padding: 4px 6px; border: 1px solid #d9c98a; border-radius: 6px; font-size: 12px; }
+  .testbar .cost { margin-left: auto; }
+  #log { flex: 1; overflow-y: auto; padding: 14px 6%;
+         background-color: #efeae2;
+         background-image: radial-gradient(rgba(0,0,0,.035) 1px, transparent 1px); background-size: 18px 18px; }
+  .msg { max-width: 78%; padding: 7px 10px 6px; margin: 3px 0; border-radius: 8px; font-size: 14.5px;
+         line-height: 1.38; white-space: pre-wrap; word-wrap: break-word; box-shadow: 0 1px .5px rgba(0,0,0,.13);
+         clear: both; position: relative; }
+  .guest { float: right; background: #d9fdd3; border-top-right-radius: 0; }
+  .bot { float: left; background: #fff; border-top-left-radius: 0; }
+  .time { font-size: 11px; color: #667781; float: right; margin: 6px 0 -4px 10px; }
+  .note { white-space: pre-line; clear: both; display: table; margin: 8px auto; background: #fff5c4; color: #54451a; font-size: 12.5px;
+          padding: 6px 10px; border-radius: 8px; max-width: 90%; text-align: center; }
+  .album { float: left; clear: both; background: #fff; border-radius: 8px; border-top-left-radius: 0; padding: 3px;
+           margin: 3px 0; max-width: 78%; box-shadow: 0 1px .5px rgba(0,0,0,.13); }
+  .album .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+  .album img { width: 100%; height: 120px; object-fit: cover; border-radius: 6px; display: block; cursor: zoom-in; }
+  .album .cap { font-size: 13px; color: #111b21; padding: 4px 6px 2px; }
+  .typing { clear: both; float: left; background: #fff; padding: 8px 12px; border-radius: 8px; color: #667781;
+            font-size: 13px; margin: 3px 0; }
+  footer { display: flex; gap: 8px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: #f0f2f5;
+           align-items: flex-end; }
+  #text { flex: 1; border: 0; border-radius: 20px; padding: 10px 14px; font-size: 15px; resize: none;
+          max-height: 120px; font-family: inherit; outline: none; }
+  .icon { width: 42px; height: 42px; border-radius: 50%; border: 0; cursor: pointer; font-size: 18px; flex: none; }
+  #attach { background: transparent; }
+  #mic { background: transparent; }
+  #mic.rec { background: #f15c6d; color: #fff; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .6; } }
+  .msg.pending { opacity: .75; }
+  #send { background: #00a884; color: #fff; }
+  .icon:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="avatar">FL</div>
+    <div class="title"><b>Fictional Lake</b><span>AI booking assistant · demo</span></div>
+    <button type="button" onclick="location.href='/chats'">All chats</button>
+    <button id="newchat" type="button">New chat</button>
+  </header>
+  <div class="testbar">
+    <span>🧪 Demo: all data is fictional.</span>
+    <label>Guest phone: <input id="phone" value="+380441112233" inputmode="tel"></label>
+    <span class="cost" id="cost"></span>
+  </div>
+  <div id="log" aria-live="polite"></div>
+  <footer>
+    <button class="icon" id="attach" type="button" title="Send a photo">📷</button>
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+    <textarea id="text" rows="1" placeholder="Message (Ukrainian or English)"></textarea>
+    <button class="icon" id="mic" type="button" title="Voice: press to start and stop recording">🎤</button>
+    <button class="icon" id="send" type="button" title="Send">➤</button>
+  </footer>
+</div>
+<script>
+const log = document.getElementById("log");
+const text = document.getElementById("text");
+const phoneInput = document.getElementById("phone");
+const micBtn = document.getElementById("mic");
+let conversationId = null;
+let lastRender = "";
+let pollUntil = 0;
+let recorder = null, chunks = [];
+
+function store(key, value) { try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch (e) {} }
+function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+function scroll() { log.scrollTop = log.scrollHeight; }
+
+function el(cls, body) { const d = document.createElement("div"); d.className = cls; d.textContent = body; return d; }
+
+function addPhotos(caption, urls) {
+  const box = document.createElement("div"); box.className = "album";
+  const grid = document.createElement("div"); grid.className = "grid";
+  (urls || []).forEach(u => {
+    const a = document.createElement("a"); a.href = u; a.target = "_blank"; a.rel = "noopener";
+    const img = document.createElement("img"); img.src = u; img.alt = caption || ""; img.loading = "lazy";
+    img.onload = scroll; a.appendChild(img); grid.appendChild(a);
+  });
+  box.appendChild(grid);
+  if (caption) box.appendChild(el("cap", caption));
+  log.appendChild(box);
+}
+
+function render(d) {
+  const key = JSON.stringify(d.messages) + d.pending;
+  if (key === lastRender) return;
+  lastRender = key;
+  log.innerHTML = "";
+  d.messages.forEach(m => {
+    if (m.from === "photos") addPhotos(m.caption, m.urls);
+    else if (m.from === "note") log.appendChild(el("note", m.text));
+    else log.appendChild(el("msg " + m.from + (m.pending ? " pending" : ""), m.text));   // textContent only
+  });
+  if (d.pending) log.appendChild(el("typing", "typing…"));
+  if (typeof d.cost_usd === "number") document.getElementById("cost").textContent = "Chat: $" + d.cost_usd.toFixed(4);
+  scroll();
+}
+
+async function api(path, options) {
+  const r = await fetch(path, Object.assign({headers: {"Content-Type": "application/json"}}, options));
+  if (r.status === 401) { location.href = "/login"; throw new Error("auth"); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.detail || ("HTTP " + r.status));
+  return body;
+}
+
+async function refresh() {
+  if (!conversationId) return;
+  try { const d = await api("/api/conversations/" + conversationId + "/messages"); render(d);
+        if (d.pending) pollUntil = Math.max(pollUntil, Date.now() + 15000); } catch (e) {}
+}
+setInterval(() => { if (Date.now() < pollUntil) refresh(); }, 1200);
+
+async function newChat() {
+  const phone = phoneInput.value.trim();
+  const d = await api("/api/conversations", {method: "POST", body: JSON.stringify({phone})});
+  conversationId = d.conversation_id; store("ra_conv", conversationId); store("ra_phone", phone);
+  lastRender = ""; log.innerHTML = "";
+  log.appendChild(el("note", "New chat from " + phone + ". Write as a guest: several messages in a row, photos and voice are fine."));
+}
+
+async function restore() {
+  const saved = load("ra_conv");
+  const savedPhone = load("ra_phone"); if (savedPhone) phoneInput.value = savedPhone;
+  if (!saved) return newChat();
+  try { conversationId = saved; await api("/api/conversations/" + saved + "/messages").then(render); }
+  catch (e) { store("ra_conv", null); return newChat(); }
+}
+
+function newId() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(); }
+
+async function post(payload) {
+  try {
+    await api("/api/chat", {method: "POST", body: JSON.stringify(Object.assign({conversation_id: conversationId, message_id: newId()}, payload))});
+  } catch (e) { log.appendChild(el("note", "Not sent: " + e.message)); scroll(); return; }
+  pollUntil = Date.now() + 30000; refresh();
+}
+
+function sendText() {
+  const body = text.value.trim(); if (!body || !conversationId) return;
+  text.value = ""; text.style.height = "auto";
+  post({kind: "text", text: body});
+}
+
+function toBase64(blob) {
+  return new Promise((ok, fail) => { const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = fail; r.readAsDataURL(blob); });
+}
+
+document.getElementById("file").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  if (f.size > 5 * 1024 * 1024) { log.appendChild(el("note", "The photo is too large (max 5 MB).")); return; }
+  post({kind: "image", media: await toBase64(f), media_type: f.type, text: text.value.trim()});
+  text.value = "";
+};
+
+micBtn.onclick = async () => {
+  if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    chunks = []; recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop()); micBtn.classList.remove("rec");
+      const blob = new Blob(chunks, {type: recorder.mimeType || "audio/webm"});
+      if (blob.size > 5 * 1024 * 1024) { log.appendChild(el("note", "The voice message is too long.")); return; }
+      post({kind: "voice", media: await toBase64(blob), media_type: blob.type});
+    };
+    recorder.start(); micBtn.classList.add("rec");
+  } catch (e) { log.appendChild(el("note", "No access to the microphone.")); scroll(); }
+};
+
+document.getElementById("send").onclick = sendText;
+document.getElementById("attach").onclick = () => document.getElementById("file").click();
+document.getElementById("newchat").onclick = newChat;
+text.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendText(); } });
+text.addEventListener("input", () => { text.style.height = "auto"; text.style.height = Math.min(text.scrollHeight, 120) + "px"; });
+restore();
+</script>
+</body>
+</html>

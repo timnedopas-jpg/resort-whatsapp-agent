@@ -1,0 +1,62 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: bot_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:ci@localhost:5432/bot_test
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: No secrets or bank accounts in the repository
+        run: |
+          if git grep -nE "sk-(ant|proj)-[A-Za-z0-9_-]{20}|sb_secret_[A-Za-z0-9]{10}|\bEAA[A-Za-z0-9]{40}|BEGIN [A-Z ]*PRIVATE KEY|UA[1-9][0-9]{26}"; then
+            exit 1
+          fi
+          test -z "$(git ls-files .env)"
+      - name: Known vulnerabilities in dependencies
+        run: pip install pip-audit && pip-audit -r requirements.txt
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t bot:ci .
+      - name: Modules import inside the image
+        run: docker run --rm bot:ci python -c "import app.web, app.standby, app.worker, app.outbox, demo_booking.main"
+      - name: Configs are valid
+        run: |
+          bash -n deploy.sh restore.sh backup.sh
+          cp .env.example .env
+          POSTGRES_PASSWORD=x docker compose config -q
+          docker run --rm -e SITE_ADDRESS=example.com -v "$PWD/caddy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile
