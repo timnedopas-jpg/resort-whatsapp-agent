@@ -207,6 +207,21 @@ def block_to_dict(block) -> dict:
     return block.model_dump(exclude_none=True)
 
 
+def mark_cache(messages: list[dict]) -> list[dict]:
+    """Prompt caching: cache_control on the last suitable block of the last message. Returns a copy for the request."""
+    if not messages:
+        return messages
+    content = list(messages[-1]["content"])
+    for i in range(len(content) - 1, -1, -1):
+        b = content[i]
+        # The API rejects cache_control on thinking blocks and on empty text.
+        if b["type"] in ("thinking", "redacted_thinking") or (b["type"] == "text" and not b["text"].strip()):
+            continue
+        content[i] = {**b, "cache_control": {"type": "ephemeral"}}
+        break
+    return [*messages[:-1], {**messages[-1], "content": content}]
+
+
 @dataclass
 class Input:
     kind: str                      # text | image | voice | other
@@ -390,7 +405,7 @@ class Bot:
         for _ in range(MAX_TOOL_ROUNDS):
             resp = self.llm.messages.create(
                 model=self.s.model, max_tokens=self.s.max_tokens, system=system,
-                tools=TOOLS, messages=self._history(cid),
+                tools=TOOLS, messages=mark_cache(self._history(cid)),
             )
             self._log_usage(cid, resp, result)
             blocks = [block_to_dict(b) for b in resp.content]

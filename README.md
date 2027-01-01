@@ -50,6 +50,7 @@ flowchart LR
 - **173 tests** on a real Postgres. External services are stubs, nothing is sent to real people.
 - Baseline of the original bot on 26 test answers: **P95 10.6 s** from the last guest message to the answer (5 s of it is the debounce), about **23,000 tokens** per answer.
 - Alerts: 3 server errors in 5 minutes, P95 above 30 s, more than 60,000 tokens per answer, 80% of the daily LLM budget.
+- Prompt caching on the conversation as well as the system prompt: one live booking dialogue (8 model calls) went from $0.0036 to $0.0026 (-28%, single run each).
 
 ## Run it
 
