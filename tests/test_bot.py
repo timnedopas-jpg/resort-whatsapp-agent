@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from app.agent import FALLBACK_UK, mask_phone
+from app.agent import FALLBACK_UK, mark_cache, mask_phone
 from app.prompts import build_system_prompt
 from app.booking import parse_db_error
 
@@ -237,3 +237,33 @@ def test_reserve_allowed_after_consent_text(db, make_bot):
     bot.handle(cid, "Привіт")
     bot.handle(cid, "Шевченко Тарас Григорович")
     assert len(sb.reserve_calls) == 1
+
+
+def test_cache_mark_is_on_the_last_block_of_the_request_and_not_in_the_db(db, make_bot):
+    mark = {"type": "ephemeral"}
+    llm = FakeLLM([response(find(id_="tu_1"), find(people=3, id_="tu_2")), response(text_block("ok")),
+                   response(text_block("ok 2"))])
+    bot = make_bot(llm)
+    cid = db.create_conversation("+380441112233")
+    bot.handle(cid, "Котедж 10-12 січня на двох")
+    bot.handle(cid, "Дякую")
+    assert len(llm.calls) == 3
+    for call in llm.calls:
+        blocks = [b for m in call["messages"] for b in m["content"]]
+        assert [i for i, b in enumerate(blocks) if "cache_control" in b] == [len(blocks) - 1]
+        assert blocks[-1]["cache_control"] == mark
+        assert [b.get("cache_control") for b in call["system"]][:2] == [mark, None]   # the first mark is unchanged
+    assert llm.calls[1]["messages"][-1]["content"][-1]["tool_use_id"] == "tu_2"
+    with db.conn() as c:
+        rows = c.execute("select content::text as t from messages where conversation_id = %s", (cid,)).fetchall()
+    assert len(rows) == 6 and not any("cache_control" in r["t"] for r in rows)
+
+
+def test_cache_mark_skips_unsuitable_blocks_and_does_not_change_the_source():
+    good = {"type": "text", "text": "a"}
+    tail = [{"type": "thinking", "thinking": "t", "signature": "s"}, {"type": "text", "text": " "}]
+    source = [{"role": "user", "content": [good, *tail]}]
+    assert mark_cache(source)[0]["content"] == [{**good, "cache_control": {"type": "ephemeral"}}, *tail]
+    assert source == [{"role": "user", "content": [good, *tail]}] and "cache_control" not in good
+    assert mark_cache([{"role": "user", "content": tail}]) == [{"role": "user", "content": tail}]
+    assert mark_cache([]) == []
